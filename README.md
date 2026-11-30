@@ -4,7 +4,7 @@
 > 它按节点名自动分地区、认住宅（家宽）节点，再把不同业务分到合适的出口——宽松业务走速度，严格业务走干净、稳定的节点。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-v1.0.1-blue)
+![Version](https://img.shields.io/badge/version-v1.0.3-blue)
 ![Kernel](https://img.shields.io/badge/Mihomo-v1.19.34%20%2F%20v1.18.7-orange)
 
 本脚本只替换订阅的**策略组（Proxy Groups）和规则（Rules）**，**不修改订阅文件本身**。
