@@ -259,9 +259,14 @@ if (fs.existsSync(BASE)) {
   // v1.0.1 起公共版 filter / exclude-filter 带 (?i) 前缀（R1 修复），
   // 与 v5.4 基线（无此修复）的唯一预期差异就是这些前缀，对照前先剥掉。
   const stripCI = (v) => { const c = JSON.parse(JSON.stringify(v)); for (const g of c["proxy-groups"] || []) for (const k of ["filter", "exclude-filter"]) if (typeof g[k] === "string") g[k] = g[k].split("(?i)").join(""); return c; };
+  // v1.0.4 起「🛡️ 人机验证」组不再回落纯净家宽（自有组没建成时
+  // 兜底 DIRECT），与 v5.4 基线的唯一预期差异就是该组的 proxies
+  // （已逐场景核对原始 diff：仅此一处），对照前把两边该字段
+  // 统一抹平，其余字段仍逐项对照。
+  const stripCaptcha = (v) => { const c = JSON.parse(JSON.stringify(v)); for (const g of c["proxy-groups"] || []) if (g.name === "🛡️ 人机验证") g.proxies = "<CAPTCHA>"; return c; };
   for (const [label, mk] of Object.entries(scenarios)) {
-    const a = stripCI(pubMain(mk()));
-    const b = bm(mk());
+    const a = stripCaptcha(stripCI(pubMain(mk())));
+    const b = stripCaptcha(bm(mk()));
     ok(canon(a) === canon(b), "回归 " + label + " 与归一化 v5.4 逐项一致");
     console.log("回归", label, canon(a) === canon(b) ? "IDENTICAL" : "DIFF");
   }
