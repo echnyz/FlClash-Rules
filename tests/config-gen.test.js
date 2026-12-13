@@ -237,6 +237,24 @@ const baseInput = () => ({ proxies: [], rules: [], tun: { enable: true } });
   console.log("T14 done");
 }
 
+// ---------- T15 自动选速组为 smart（v1.0.5），DNS 出口仍为 url-test ----------
+{
+  const inp = baseInput();
+  inp.proxies = [N("🇭🇰 香港-01"), N("🇭🇰 香港-住宅-02"), N("🇯🇵 日本-01"), N("🇺🇸 美国-住宅-01")];
+  inp.dns = { nameserver: ["https://d.example.com/dns-query#🌐 DNS 出口"] };
+  const cfg = pubMain(inp);
+  invariants(cfg, "T15");
+  const hk = byName(cfg, "🇭🇰 香港快速");
+  ok(hk && hk.type === "smart", "T15 地区快速组为 smart", hk && hk.type);
+  ok(hk && !("lazy" in hk) && !("timeout" in hk) && !("max-failed-times" in hk), "T15 smart 组不带 lazy/timeout/max-failed-times");
+  ok(hk && hk.url === "https://www.gstatic.com/generate_204" && hk.tolerance === 50 && hk.interval === 300, "T15 smart 组保留测速地址/tolerance/interval");
+  const auto = byName(cfg, "⚡ 快速自动");
+  ok(auto && auto.type === "smart" && auto.interval === 600, "T15 ⚡ 快速自动为 smart（interval 600）", auto && auto.type);
+  const dns = byName(cfg, "🌐 DNS 出口");
+  ok(dns && dns.type === "url-test" && dns.lazy === true && dns.timeout === 3000 && dns["max-failed-times"] === 3, "T15 🌐 DNS 出口仍为 url-test，参数不变", dns && dns.type);
+  console.log("T15 done");
+}
+
 // ---------- 回归对照：公共版 vs v5.4 归一化基线（清空单+开关归位后应逐项一致） ----------
 if (fs.existsSync(BASE)) {
   let base = fs.readFileSync(BASE, "utf8");
@@ -264,9 +282,17 @@ if (fs.existsSync(BASE)) {
   // （已逐场景核对原始 diff：仅此一处），对照前把两边该字段
   // 统一抹平，其余字段仍逐项对照。
   const stripCaptcha = (v) => { const c = JSON.parse(JSON.stringify(v)); for (const g of c["proxy-groups"] || []) if (g.name === "🛡️ 人机验证") g.proxies = "<CAPTCHA>"; return c; };
+  // v1.0.5 起自动选速组（地区「快速」组、「🌐 其他地区」、
+  // ⚡ 快速自动）由 url-test 改 smart，与 v5.4 基线的唯一预期
+  // 差异就是这些组的类型与三项健康检查键（smart 不带
+  // lazy / timeout / max-failed-times），对照前把智能组映射
+  // 回 url-test 参数；基线本来就是 url-test，该映射对它
+  // 无操作。
+  const isFast = (g) => g.name === "⚡ 快速自动" || g.name === "🌐 其他地区" || g.name.endsWith("快速");
+  const stripSmart = (v) => { const c = JSON.parse(JSON.stringify(v)); for (const g of c["proxy-groups"] || []) if (isFast(g) && g.type === "smart") { g.type = "url-test"; g.lazy = true; g.timeout = 3000; g["max-failed-times"] = 3; } return c; };
   for (const [label, mk] of Object.entries(scenarios)) {
-    const a = stripCaptcha(stripCI(pubMain(mk())));
-    const b = stripCaptcha(bm(mk()));
+    const a = stripSmart(stripCaptcha(stripCI(pubMain(mk()))));
+    const b = stripSmart(stripCaptcha(bm(mk())));
     ok(canon(a) === canon(b), "回归 " + label + " 与归一化 v5.4 逐项一致");
     console.log("回归", label, canon(a) === canon(b) ? "IDENTICAL" : "DIFF");
   }

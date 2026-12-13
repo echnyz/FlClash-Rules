@@ -1,5 +1,5 @@
 // ============================================================
-// FlClash 通用规则脚本（公共版 v1.0.4）
+// FlClash 通用规则脚本（公共版 v1.0.5）
 // ============================================================
 // 这是一份 FlClash 扩展脚本：粘贴到订阅的「扩展 → 脚本」里，
 // 它不改订阅文件本身，只替换策略组和规则。订阅更新（换节点）
@@ -13,7 +13,7 @@
 //
 // 它做什么：
 // - 按节点名自动分地区：34 个地区，每个地区一个「快速」组
-//   （自动测速）和一个「纯净」组（故障转移、选中即粘住）。
+//   （智能选组）和一个「纯净」组（故障转移、选中即粘住）。
 // - 按名字里的关键词识别住宅（家宽）节点，组成「🏠 纯净
 //   家宽」池：对 IP 干净度和稳定性要求高的业务（国外 AI、
 //   金融支付、流媒体解锁、国外学校）默认走它。
@@ -287,6 +287,14 @@ const 自动参数 = { url: 测速地址, interval: 300, lazy: true, timeout: 30
 // DNS 引用兜底组）间隔放宽到 600 秒，砍掉约一半常开测速流量；
 // 地区测速组仍用上面的 300 秒（延迟优化靠它们）。
 const 大组自动参数 = {...自动参数, interval: 600 };
+// 【v1.0.5】智能选组参数：mihomo ≥ v1.19.33 的 smart 组按真实
+// 流量打分选节点（成功率 / 建连+延迟 / 上下行量与会话时长 /
+// 时间衰减，7 天历史），冷启动回落延迟序。url / interval 只供
+// 健康检查排延迟序；不带 lazy / timeout / max-failed-times
+// （smart 未文档化这些键，严格解析下未知键有风险）。只用于
+// 自动选速组；DNS 出口与 DNS 引用补组仍用 url-test。
+const 智能参数 = { url: 测速地址, interval: 300 };
+const 大组智能参数 = {...智能参数, interval: 600 };
 // 【v4.1 性能调优】住宅故障转移组 120 → 300 秒：切换靠
 // max-failed-times 触发的即时复检——硬故障（连接被拒）通常
 // 数秒内切换，黑洞型故障（丢包无回应）取决于超时与失败次数、
@@ -321,7 +329,7 @@ const 滤源 = (s) => "(?i)" + s;
 const 收集排除 = 滤(家宽关键词) + "|" + 滤(说明节点关键词);
 const 全部地区正则 = 地区列表.map((d) => 滤(d.正则)).join("|");
 
-// ---------- 第一层：地区组（快速 = 自动测速，纯净 = 故障转移保稳定） ----------
+// ---------- 第一层：地区组（快速 = 智能选组，纯净 = 故障转移保稳定） ----------
 const 地区快速组 = [];
 const 地区纯净组 = [];
 const 地区组名 = (旗, 名, 后缀) => `${旗} ${名}${后缀}`;
@@ -334,9 +342,9 @@ const 本区快速 = 本区.filter((n) =>!家宽关键词.test(n));
 // 【v5.4】混合下发时两组必建：内联没节点的地区也要建（成员靠
 // use 在运行时补），无内联成员时省略 proxies 键而非写空数组。
 if (本区快速.length || 混合下发) {
-const 组 = { name: 地区组名(地区.旗, 地区.名, "快速"), type: "url-test" };
+const 组 = { name: 地区组名(地区.旗, 地区.名, "快速"), type: "smart" };
 if (本区快速.length) 组.proxies = 本区快速;
-组.tolerance = 50; Object.assign(组, 自动参数);
+组.tolerance = 50; Object.assign(组, 智能参数);
 if (混合下发) { 组.use = 代理集源; 组.filter = 滤(地区.正则); 组["exclude-filter"] = 收集排除; }
 地区快速组.push(建组(组));
 }
@@ -348,7 +356,7 @@ if (混合下发) { 组.use = 代理集源; 组.filter = `^(?=.*(?:${滤(地区.
 地区纯净组.push(建组(组));
 }
 }
-// 【v4.2】其他地区拆开：快速节点仍是测速组，住宅节点单独成
+// 【v4.2】其他地区拆开：快速节点仍是智能选组，住宅节点单独成
 // 「🌐 其他纯净」故障转移组，不再快慢混装在一个测速组里。
 // 【v5.4】混合下发时同样必建：代理集成员用「不命中任一地区」
 // 的否定前视 filter 补分类（与内联的 some 取反口径一致）。
@@ -356,9 +364,9 @@ const 其他节点 = 真实节点.filter((n) =>!地区列表.some((d) => d.正�
 const 其他快速 = 其他节点.filter((n) =>!家宽关键词.test(n));
 const 其他纯净节点 = 其他节点.filter((n) => 家宽关键词.test(n));
 if (其他快速.length || 混合下发) {
-const 组 = { name: "🌐 其他地区", type: "url-test" };
+const 组 = { name: "🌐 其他地区", type: "smart" };
 if (其他快速.length) 组.proxies = 其他快速;
-组.tolerance = 50; Object.assign(组, 自动参数);
+组.tolerance = 50; Object.assign(组, 智能参数);
 if (混合下发) { 组.use = 代理集源; 组.filter = `^(?!.*(?:${全部地区正则})).*$`; 组["exclude-filter"] = 收集排除; }
 地区快速组.push(建组(组));
 }
@@ -374,7 +382,7 @@ if (混合下发) { 组.use = 代理集源; 组.filter = `^(?!.*(?:${全部地�
 // 改用内核自带的 include-all + filter 在运行时按名字分类。
 const 排除 = 滤(家宽关键词) + "|" + 滤(说明节点关键词);
 for (const 地区 of 地区列表) {
-地区快速组.push(建组({ name: 地区组名(地区.旗, 地区.名, "快速"), type: "url-test", "include-all": true, filter: 滤(地区.正则), "exclude-filter": 排除, tolerance: 50,...自动参数}));
+地区快速组.push(建组({ name: 地区组名(地区.旗, 地区.名, "快速"), type: "smart", "include-all": true, filter: 滤(地区.正则), "exclude-filter": 排除, tolerance: 50,...智能参数}));
 地区纯净组.push(建组({ name: 地区组名(地区.旗, 地区.名, "纯净"), type: "fallback", "include-all": true, filter: `^(?=.*(?:${滤(地区.正则)}))(?=.*(?:${滤(家宽关键词)})).*$`, "exclude-filter": 滤(说明节点关键词),...故障转移参数}));
 }
 }
@@ -401,7 +409,7 @@ DNS出口 = 建组({ name: "🌐 DNS 出口", type: "url-test", "include-all": t
 // ---------- 第二层：汇总组 ----------
 let 快速自动, 纯净家宽, 全部节点;
 if (有节点名单) {
-const 快组 = { name: "⚡ 快速自动", type: "url-test", proxies: 快速池, tolerance: 50,...大组自动参数};
+const 快组 = { name: "⚡ 快速自动", type: "smart", proxies: 快速池, tolerance: 50,...大组智能参数};
 if (混合下发) { 快组.use = 代理集源; 快组["exclude-filter"] = 收集排除; }
 快速自动 = 建组(快组);
 const 纯组 = { name: "🏠 纯净家宽", type: "fallback", proxies: 纯净池,...故障转移参数};
@@ -412,7 +420,7 @@ if (混合下发) { 全组.use = 代理集源; 全组["exclude-filter"] = 滤(�
 全部节点 = 建组(全组);
 } else {
 const 排除 = 滤(家宽关键词) + "|" + 滤(说明节点关键词);
-快速自动 = 建组({ name: "⚡ 快速自动", type: "url-test", "include-all": true, "exclude-filter": 排除, tolerance: 50,...大组自动参数});
+快速自动 = 建组({ name: "⚡ 快速自动", type: "smart", "include-all": true, "exclude-filter": 排除, tolerance: 50,...大组智能参数});
 纯净家宽 = 建组({ name: "🏠 纯净家宽", type: "fallback", "include-all": true, filter: 滤(家宽关键词), "exclude-filter": 滤(说明节点关键词),...故障转移参数});
 全部节点 = 建组({ name: "📦 全部节点", type: "select", "include-all": true, "exclude-filter": 滤(说明节点关键词)});
 }
